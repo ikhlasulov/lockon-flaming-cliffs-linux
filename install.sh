@@ -6,6 +6,8 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST="${HOME}/Games/LockOn"
 SRC=""
+DRY_RUN=0
+NO_SHORTCUT=0
 WINE_VERSION="9.21"
 DXVK_VERSION="2.7.1"
 WINE_URL="https://github.com/Kron4ek/Wine-Builds/releases/download/${WINE_VERSION}/wine-${WINE_VERSION}-staging-amd64-wow64.tar.xz"
@@ -18,32 +20,68 @@ die()   { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
     cat <<EOF
-Использование: ./install.sh --src /путь/к/дискам [--dest ~/Games/LockOn]
+Использование: ./install.sh [--src ПАПКА] [--dest ПАПКА] [--dry-run]
 
-  --src   папка с файлами игры: lo1.dat, lo2.dat (CD 1), lo3.dat (CD 2),
-          патч 1.12b (LO_Flaming_Cliffs_Patch_*.exe) и No-CD (LOCKON.EXE).
-          Можно указать родительскую папку — файлы ищутся рекурсивно.
-  --dest  куда установить (по умолчанию ~/Games/LockOn).
+  --src      папка с файлами игры (можно указать родительскую — файлы
+             ищутся рекурсивно). Если не указана, установщик спросит.
+  --dest     куда установить (по умолчанию ${HOME}/Games/LockOn)
+  --dry-run  только проверить исходники и показать план, ничего не ставить
+  --no-shortcut  не создавать ярлык в меню (для тестовых установок)
+
+Что должно лежать в --src (рекурсивно):
+
+  lo1.dat            CD 1
+  lo2.dat            CD 1
+  lo3.dat            CD 2
+  LO_Flaming_Cliffs_Patch_1.12b_*.exe    патч 1.12b
+  <папка No-CD>/     LOCKON.EXE + WORLD.DLL (+ DLL и Sounds)
+
+Проще всего распаковать оба диска и положить рядом:
+
+  ~/lockon-src/
+  ├── CD 1/  (lo1.dat, lo2.dat, install.exe, …)
+  ├── CD 2/  (lo3.dat, …)
+  ├── No-CD/ (LOCKON.EXE, WORLD.DLL, …)
+  └── Патч до 1.12b/ (LO_Flaming_Cliffs_Patch_1.12b_RusCD.exe)
+
+Если есть только образы CD 1.mdf / CD 2.mdf — распакуйте их
+(7z x "CD 1.mdf" или mdf2iso + монтирование), установщику нужны .dat.
 
 Результат: <dest>/lib/wine (Wine ${WINE_VERSION}), <dest>/prefix (префикс),
-<dest>/run.sh и ярлык в меню приложений.
+<dest>/run.sh и ярлык «Lock On: Горячие скалы» в меню приложений.
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --src)  SRC="${2:-}"; shift 2 ;;
-        --dest) DEST="${2:-}"; shift 2 ;;
+        --src)     SRC="${2:-}"; shift 2 ;;
+        --dest)    DEST="${2:-}"; shift 2 ;;
+        --dry-run) DRY_RUN=1; shift ;;
+        --no-shortcut) NO_SHORTCUT=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "Неизвестный аргумент: $1 (см. --help)" ;;
     esac
 done
-[[ -n "$SRC" ]] || { usage; die "Не указан --src"; }
-[[ -d "$SRC" ]] || die "Нет такой папки: $SRC"
 
 for cmd in curl tar python3; do
     command -v "$cmd" >/dev/null || die "Не найдено: $cmd"
 done
+
+if [[ -z "$SRC" ]]; then
+    usage
+    echo
+    [[ -t 0 ]] || die "Укажите --src"
+    read -rp "Путь к папке с файлами игры: " SRC
+fi
+[[ -d "$SRC" ]] || die "Нет такой папки: $SRC"
+
+info "Проверяю исходники в $SRC"
+python3 "$REPO_DIR/scripts/extract_game.py" --src "$SRC" --check || \
+    die "Исходники не подходят — см. сообщения выше (--src указывает на папку с lo1/lo2/lo3.dat, патчем и No-CD)"
+if [[ "$DRY_RUN" == "1" ]]; then
+    info "Проверка пройдена (--dry-run). Установка не выполнялась."
+    exit 0
+fi
 
 info "Установка в $DEST"
 mkdir -p "$DEST/lib"
@@ -102,6 +140,7 @@ info "Ставлю DXVK в префикс"
 for pair in "x64:system32" "x32:syswow64"; do
     arch="${pair%%:*}"; sysdir="${pair##*:}"
     for dll in d3d8 d3d9 dxgi d3d11; do
+        rm -f "$WINEPREFIX/drive_c/windows/$sysdir/$dll.dll"
         cp -f "$DEST/lib/dxvk/$arch/$dll.dll" "$WINEPREFIX/drive_c/windows/$sysdir/$dll.dll"
     done
 done
@@ -127,15 +166,25 @@ if [[ ! -f "$DEST/lib/winetricks" ]]; then
     curl -L --fail "$WINETRICKS_URL" -o "$DEST/lib/winetricks"
     chmod +x "$DEST/lib/winetricks"
 fi
-if ! command -v cabextract >/dev/null; then
-    warn "Для установки нативных DLL нужен cabextract."
-    warn "Fedora/AlmaLinux: sudo dnf install -y cabextract"
-    warn "Debian/Ubuntu:    sudo apt install -y cabextract"
-    die "Установите cabextract и запустите установщик снова."
-fi
+ensure_cabextract() {
+    command -v cabextract >/dev/null && return 0
+    info "Нужен cabextract (распаковка DLL из DirectX/VC6) — ставлю"
+    if command -v dnf >/dev/null; then
+        # bootc/immutable: обычная установка запрещена, нужен --transient
+        sudo dnf install --transient -y cabextract >/dev/null 2>&1 || \
+        sudo dnf install -y cabextract >/dev/null 2>&1 || true
+    elif command -v apt-get >/dev/null; then
+        sudo apt-get update -qq >/dev/null 2>&1 || true
+        sudo apt-get install -y cabextract >/dev/null 2>&1 || true
+    elif command -v pacman >/dev/null; then
+        sudo pacman -S --noconfirm cabextract >/dev/null 2>&1 || true
+    fi
+    command -v cabextract >/dev/null || die "Установите cabextract и повторите запуск"
+}
+ensure_cabextract
 info "Ставлю нативный MSVC6-рантайм и d3dxof из DirectX 9 (winetricks)"
 PATH="$DEST/lib/wine/bin:$PATH" "$DEST/lib/winetricks" -q vcrun6 d3dxof >/dev/null 2>&1 || \
-    warn "winetricks вернул ошибку — проверьте вывод: $DEST/lib/winetricks -q vcrun6 d3dxof"
+    warn "winetricks вернул ошибку — проверьте: $DEST/lib/winetricks -q vcrun6 d3dxof"
 
 # --- 6. Регистрация MSXML/MOM и настройка графики ---------------------------
 info "Регистрирую MOM.dll и нативный MSXML.DLL"
@@ -159,7 +208,11 @@ printf 'dxvk.tearFree = True\ndxvk.numCompilerThreads = 4\n' > "$GAME_DIR/dxvk.c
 # --- 7. Запуск и ярлык ------------------------------------------------------
 cp -f "$REPO_DIR/run.sh" "$DEST/run.sh"
 chmod +x "$DEST/run.sh"
-bash "$REPO_DIR/scripts/make_shortcut.sh" "$DEST" "$REPO_DIR/assets/logo.png"
+if [[ "$NO_SHORTCUT" == "1" ]]; then
+    warn "Ярлык не создаю (--no-shortcut)."
+else
+    bash "$REPO_DIR/scripts/make_shortcut.sh" "$DEST" "$REPO_DIR/assets/logo.png"
+fi
 
 cp -f "$REPO_DIR/docs/README-LINUX.txt" "$GAME_DIR/README-LINUX.txt" 2>/dev/null || true
 

@@ -2,8 +2,11 @@
 """Распаковка Lock On: Горячие скалы 1.1 (1C) без установщика.
 
 lo1/lo2/lo3.dat — обычные ZIP-архивы. Порядок: CD1 (lo1, lo2) -> CD2 (lo3)
--> патч 1.12b -> No-CD. Каталоги/файлы сливаются без учёта регистра
-(как на Windows), имена в архивах декодируются из CP1251.
+-> патч 1.12b -> DeleteObsoleteFiles.bat -> No-CD (как в штатном установщике).
+Каталоги/файлы сливаются без учёта регистра (как на Windows), имена в
+архивах декодируются из CP1251.
+
+Режим --check только проверяет исходники и печатает план, ничего не пишет.
 """
 import argparse
 import fnmatch
@@ -88,6 +91,11 @@ def find_file(src, wanted):
                 yield os.path.join(root, f)
 
 
+def zip_names(path):
+    with zipfile.ZipFile(path) as z:
+        return [decode_name(i).replace("\\", "/").casefold() for i in z.infolist()]
+
+
 def find_patch(src):
     """Патч 1.12b — exe с ZIP-хвостом, внутри 1.12_readme.rtf."""
     for root, _dirs, files in os.walk(src):
@@ -96,10 +104,9 @@ def find_patch(src):
                 continue
             p = os.path.join(root, f)
             try:
-                z = zipfile.ZipFile(p)
+                names = set(zip_names(p))
             except (zipfile.BadZipFile, OSError):
                 continue
-            names = {i.filename.casefold() for i in z.infolist()}
             if "1.12_readme.rtf" in names or ("lockon.exe" in names and "afmbase.dll" in names):
                 return p
     return None
@@ -114,12 +121,42 @@ def find_nocd(src):
     return None
 
 
+def discover(src):
+    """Ищет и валидирует исходники. Возвращает (dat, patch, nocd, errors)."""
+    errors = []
+    dat = {os.path.basename(p).casefold(): p for p in find_file(src, ["lo1.dat", "lo2.dat", "lo3.dat"])}
+    for name in ("lo1.dat", "lo2.dat", "lo3.dat"):
+        if name not in dat:
+            errors.append(f"не найден {name}")
+    # Проверяем содержимое: это должны быть именно диски Lock On.
+    checks = {
+        "lo1.dat": "lockon.exe",
+        "lo2.dat": "bazar/",
+        "lo3.dat": "bazar/terrain/",
+    }
+    for name, needle in checks.items():
+        if name not in dat:
+            continue
+        try:
+            names = zip_names(dat[name])
+        except zipfile.BadZipFile:
+            errors.append(f"{name}: не ZIP-архив (повреждён?)")
+            continue
+        if not any(needle in n for n in names):
+            errors.append(f"{name}: не похож на диск Lock On (нет '{needle}')")
+
+    patch = find_patch(src)
+    if not patch:
+        errors.append("не найден патч 1.12b (exe, внутри 1.12_readme.rtf)")
+    nocd = find_nocd(src)
+    if not nocd:
+        errors.append("не найден каталог No-CD (LOCKON.EXE + WORLD.DLL)")
+    return dat, patch, nocd, errors
+
+
 def apply_obsolete_bat(game_dir, tree):
-    bat = None
-    for name in tree.ls(game_dir):
-        if name.casefold() == "deleteobsoletefiles.bat":
-            bat = os.path.join(game_dir, name)
-            break
+    bat = next((os.path.join(game_dir, n) for n in tree.ls(game_dir)
+                if n.casefold() == "deleteobsoletefiles.bat"), None)
     if not bat:
         return 0
     text = open(bat, "rb").read().decode("cp1251", "replace")
@@ -139,9 +176,10 @@ def apply_obsolete_bat(game_dir, tree):
                             os.remove(os.path.join(root, f))
                             removed += 1
             else:
-                dirs = tree.resolve(path.replace("\\", "/").split("/")[:-1])
+                parts = path.replace("\\", "/").split("/")
+                dirs = tree.resolve(parts[:-1])
                 parent = os.path.join(game_dir, *dirs) if dirs else game_dir
-                target = next((e for e in tree.ls(parent) if e.casefold() == path.replace("\\", "/").split("/")[-1].casefold()), None)
+                target = next((e for e in tree.ls(parent) if e.casefold() == parts[-1].casefold()), None)
                 if target:
                     os.remove(os.path.join(parent, target))
                     removed += 1
@@ -156,28 +194,34 @@ def apply_obsolete_bat(game_dir, tree):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--src", required=True)
-    ap.add_argument("--dst", required=True)
+    ap.add_argument("--dst", default="")
+    ap.add_argument("--check", action="store_true", help="только проверить исходники")
     args = ap.parse_args()
 
-    src, dst = os.path.abspath(args.src), os.path.abspath(args.dst)
+    src = os.path.abspath(args.src)
+    if not os.path.isdir(src):
+        sys.exit(f"Нет такой папки: {src}")
+
+    dat, patch, nocd, errors = discover(src)
+    print("Найдено:")
+    for name in ("lo1.dat", "lo2.dat", "lo3.dat"):
+        print(f"  {name:<9} {dat.get(name, '— НЕ НАЙДЕН')}")
+    print(f"  патч      {patch or '— НЕ НАЙДЕН'}")
+    print(f"  No-CD     {nocd or '— НЕ НАЙДЕН'}")
+
+    if errors:
+        print("\nОшибки:", file=sys.stderr)
+        for e in errors:
+            print(f"  • {e}", file=sys.stderr)
+        sys.exit(1)
+    if args.check:
+        print("\nВсё на месте.")
+        return
+
+    dst = os.path.abspath(args.dst)
     os.makedirs(dst, exist_ok=True)
-
-    dat = {}
-    for p in find_file(src, ["lo1.dat", "lo2.dat", "lo3.dat"]):
-        dat[os.path.basename(p).casefold()] = p
-    missing = {"lo1.dat", "lo2.dat", "lo3.dat"} - set(dat)
-    if missing:
-        sys.exit(f"Не найдены файлы: {', '.join(sorted(missing))} (--src={src})")
-
-    patch = find_patch(src)
-    nocd = find_nocd(src)
-    if not patch:
-        sys.exit("Не найден патч 1.12b (exe с 1.12_readme.rtf внутри)")
-    if not nocd:
-        sys.exit("Не найден каталог No-CD (LOCKON.EXE + WORLD.DLL)")
-
     tree = Tree(dst)
     total = 0
     for path in (dat["lo1.dat"], dat["lo2.dat"], dat["lo3.dat"], patch):
