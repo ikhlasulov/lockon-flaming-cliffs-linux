@@ -9,5 +9,31 @@ export WINEPREFIX="$HERE/prefix"
 export LANG=ru_RU.UTF-8
 export LC_ALL=ru_RU.UTF-8
 
-cd "$WINEPREFIX/drive_c/Games/LockOn"
-exec "$HERE/lib/wine/bin/wine" explorer /desktop=lockon,1024x768 'C:\Games\LockOn\LOCKON.EXE'
+# Нативное разрешение первого подключённого выхода.
+detect_resolution() {
+    for status in /sys/class/drm/*/status; do
+        [ -r "$status" ] || continue
+        [ "$(cat "$status" 2>/dev/null)" = "connected" ] || continue
+        modes="${status%status}modes"
+        [ -r "$modes" ] || continue
+        mode="$(head -n1 "$modes" 2>/dev/null)"
+        if [[ "$mode" =~ ^[0-9]+x[0-9]+$ ]]; then
+            echo "$mode"
+            return
+        fi
+    done
+    echo "1920x1080"
+}
+
+RES="${LOCKON_RESOLUTION:-$(detect_resolution)}"
+GAME="$WINEPREFIX/drive_c/Games/LockOn"
+
+# Игра должна рисовать в том же разрешении, что и виртуальный десктоп,
+# иначе клики уезжают. graphics.cfg правится с сохранением CRLF.
+if [ -f "$HERE/lib/fix_graphics.py" ]; then
+    python3 "$HERE/lib/fix_graphics.py" "$GAME/Config/graphics.cfg" \
+        "${RES%x*}" "${RES#*x}" >/dev/null 2>&1 || true
+fi
+
+cd "$GAME"
+exec "$HERE/lib/wine/bin/wine" explorer "/desktop=lockon,$RES" 'C:\Games\LockOn\LOCKON.EXE'

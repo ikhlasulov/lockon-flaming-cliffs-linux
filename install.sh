@@ -48,6 +48,25 @@ done
 info "Установка в $DEST"
 mkdir -p "$DEST/lib"
 
+# Нативное разрешение первого подключённого выхода (для graphics.cfg и
+# виртуального десктопа Wine — они должны совпадать).
+detect_resolution() {
+    for status in /sys/class/drm/*/status; do
+        [ -r "$status" ] || continue
+        [ "$(cat "$status" 2>/dev/null)" = "connected" ] || continue
+        modes="${status%status}modes"
+        [ -r "$modes" ] || continue
+        mode="$(head -n1 "$modes" 2>/dev/null)"
+        if [[ "$mode" =~ ^[0-9]+x[0-9]+$ ]]; then
+            echo "$mode"
+            return
+        fi
+    done
+    echo "1920x1080"
+}
+RES="${LOCKON_RESOLUTION:-$(detect_resolution)}"
+info "Разрешение: $RES"
+
 # --- 1. Wine 9.21 (Kron4ek) -------------------------------------------------
 if [[ ! -x "$DEST/lib/wine/bin/wine" ]]; then
     info "Скачиваю Wine ${WINE_VERSION} (Kron4ek, ~60 МБ)"
@@ -132,8 +151,9 @@ info "Регистрирую MOM.dll и нативный MSXML.DLL"
 "$WINE" reg add 'HKCU\Control Panel\International' /v sLanguage /d RUS /f >/dev/null
 "$WINE" reg add 'HKCU\Control Panel\International' /v Locale /d 00000419 /f >/dev/null
 
-info "Настраиваю разрешение игры и DXVK"
-python3 "$REPO_DIR/scripts/fix_graphics.py" "$GAME_DIR/Config/graphics.cfg" 1024 768
+info "Настраиваю разрешение игры ($RES) и DXVK"
+python3 "$REPO_DIR/scripts/fix_graphics.py" "$GAME_DIR/Config/graphics.cfg" "${RES%x*}" "${RES#*x}"
+cp -f "$REPO_DIR/scripts/fix_graphics.py" "$DEST/lib/fix_graphics.py"
 printf 'dxvk.tearFree = True\ndxvk.numCompilerThreads = 4\n' > "$GAME_DIR/dxvk.conf"
 
 # --- 7. Запуск и ярлык ------------------------------------------------------
@@ -148,5 +168,3 @@ echo
 echo "  Запуск:  $DEST/run.sh"
 echo "  Ярлык:   «Lock On: Горячие скалы» в меню приложений"
 echo "  Папка:   $DEST"
-echo
-echo "  ⚠ Не запускайте игру через PortProton — там Wine 11, с ним лаги и артефакты."
