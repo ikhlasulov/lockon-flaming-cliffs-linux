@@ -15,7 +15,11 @@ ICON_PATH="$DEST/icon.png"
 cat > "$APPS_DIR/lockon-flaming-cliffs.desktop" <<EOF
 [Desktop Entry]
 Name=Lock On: Горячие скалы
+Name[en]=Lock On: Flaming Cliffs
+GenericName=Авиасимулятор
+GenericName[en]=Flight simulator
 Comment=Авиасимулятор (Flaming Cliffs 1.1, 1C) — Wine 9.21 + DXVK
+Comment[en]=Flight simulator (Flaming Cliffs 1.1, 1C) — Wine 9.21 + DXVK
 Exec=$DEST/run.sh
 Type=Application
 Categories=Game
