@@ -1,39 +1,35 @@
-LOCK ON: ГОРЯЧИЕ СКАЛЫ 1.1 (1C) + ПАТЧ 1.12b + No-CD — ЗАПУСК ПОД LINUX
-=====================================================================
+LOCK ON: FLAMING CLIFFS 1.1 ON LINUX
+===================================
 
-Запуск: ярлык «Lock On: Горячие скалы» в меню приложений
-        или <каталог установки>/run.sh
+This directory is a Linux/Wine adaptation of a prepared Lock On: Горячие
+скалы 1.1 installation.  The game, the 1.12b patch and the No-CD are not
+part of this project.
 
-Рабочая связка:
-  * Wine 9.21 staging (Kron4ek, wow64) — lib/wine
-  * DXVK 2.7.1 (d3d8/d3d9/dxgi/d3d11 = native)
-  * Лимит FPS 2× герцовки монитора (run.sh, d3d9.maxFrameRate);
-    vsync по желанию: LOCKON_VSYNC=1
-  * Префикс: prefix/ (Windows XP)
+Launch:
+  * the "Lock On: Горячие скалы" desktop entry, or
+  * <installation>/run.sh
 
-Что делает установщик:
-  1. Распаковывает игру без установщика: lo1/lo2/lo3.dat — обычные ZIP,
-     поверх — патч 1.12b, затем No-CD.
-  2. Применяет DeleteObsoleteFiles.bat из патча (удаление файлов 1.1).
-  3. Регистрирует MOM.dll и родной MSXML.DLL (Wine-овский msxml3 не
-     разбирает MEInit.xml/Countries.xml, из-за чего падала миссия).
-  4. Ставит нативный d3dxof.dll из DirectX 9 (без него ломались эффекты:
-     солнце, блики, облака — чёрный экран).
-  5. Ставит нативный MSVC6-рантайм (vcrun6).
-  6. Удаляет старые симлинки регистра, если они остались от предыдущих
-     версий. Симлинки больше не нужны: регистр обрабатывают Wine и
-     fs_cache.
-  7. Локаль ru_RU.UTF-8 -> русский текст (иначе «??»).
-  8. Разрешение игры (Config/graphics.cfg) = нативное разрешение монитора.
-     По умолчанию запуск напрямую, без виртуального десктопа Wine.
-     Если клики уезжают: LOCKON_VIRTUAL_DESKTOP=1 run.sh.
-     Файл graphics.cfg — только с переводами строк CRLF!
-  9. LD_PRELOAD-кэш файловых операций (lib/fs_cache.so): кэш каталогов,
-     VFAT 8.3-имён, индекс путей и пропуск заведомо отсутствующих
-     статических ассетов. Ускоряет загрузку и убирает лишние обходы.
-     Отключить: LOCKON_NO_FSCACHE=1 run.sh.
+Runtime:
+  * Wine 9.21 staging (Kron4ek, wow64) in lib/wine
+  * DXVK 2.7.1 in lib/dxvk
+  * Windows XP Wine prefix in prefix/
+  * frame limit: 2x monitor refresh rate (run.sh, d3d9.maxFrameRate)
+  * file-operation cache: lib/fs_cache.so
 
-Известные мелочи:
-  * В раздаче нет части необязательных текстур/эффектов
-    (samara-*.bmp, Ground1.x, smokeBigRocket.cfg и т.п.) — движок
-    использует альтернативы, на игру не влияет.
+Useful variables:
+  LOCKON_RESOLUTION=1600x900
+  LOCKON_FPS=60
+  LOCKON_VSYNC=1
+  LOCKON_VIRTUAL_DESKTOP=1
+  LOCKON_NO_FSCACHE=1
+
+Troubleshooting:
+  <installation>/run.sh from a terminal
+  https://github.com/ikhlasulov/lockon-flaming-cliffs-linux/blob/main/docs/TROUBLESHOOTING.md
+
+На русском:
+  Запуск — ярлык «Lock On: Горячие скалы» или <каталог установки>/run.sh.
+  Игра, патч 1.12b и No-CD должны быть подготовлены отдельно; установщик
+  настраивает только окружение Wine и Linux-исправления.
+  Если что-то не работает, запустите run.sh из терминала и смотрите
+  docs/TROUBLESHOOTING.md.

@@ -1,84 +1,80 @@
-# Производительность: кэш файловых операций и регистр
+# Performance: the file-operation cache
 
-Здесь собраны результаты исследований `scripts/fs_cache.c` и честное
-описание того, что он лечит, а что остаётся за пределами LD_PRELOAD-слоя.
+`scripts/fs_cache.c` is an `LD_PRELOAD` library for the 64-bit Wine process.
+It does not rename, copy or modify game files. This document describes what
+it caches, the measurements behind it and what remains outside its scope.
 
-## Что делает `fs_cache`
+## What `fs_cache` does
 
-`fs_cache` — LD_PRELOAD-библиотека для 64-битного Wine-процесса. Она не
-переименовывает и не копирует файлы игры.
+- **Directory cache** (`opendir`/`readdir`): keeps a directory snapshot in
+  memory and rereads it only when the directory's `mtime` or size changes.
+- **Metadata cache** (`__xstat`/`__lxstat`/`__fxstatat`, `getxattr`): reduces
+  repeated `stat` and `xattr` calls on hot paths.
+- **VFAT 8.3 names** (`VFAT_IOCTL_READDIR_BOTH`): computes short names once
+  per snapshot and exposes them the way the vfat driver does, removing
+  `hash_short_file_name` and `is_legal_8dot3_name` from the startup profile.
+- **Game path index** (built lazily, about 10.5k entries in ~50 ms):
+  case-insensitive lookup of existing files without walking every path
+  component.
+- **Parent path cache**: for a missing file, checks only the last component
+  instead of the whole path.
+- **Static asset short-circuit**: if a file with a given name and extension
+  (`.skins`, `.lom`, `.cmd`, `.wav`, `.ogg`) does not exist anywhere in the
+  index, the lookup is rejected before `stat`/`open`. Real assets are still
+  found through the index or the directory cache.
+- **Fast-fail by index is disabled.** Treating "not in the index" as "not on
+  disk" broke textures because the game creates some files after startup.
+  Enable it only for experiments with `LOCKON_INDEX_FASTFAIL=1`.
 
-- **Кэш каталогов** (`opendir`/`readdir`): снимок каталога хранится в
-  памяти и перечитывается только при изменении `mtime`/размера.
-- **Кэш метаданных** (`__xstat`/`__lxstat`/`__fxstatat`, `getxattr`):
-  уменьшает число `stat`/`xattr`-вызовов на горячем пути.
-- **VFAT 8.3-имена** (`VFAT_IOCTL_READDIR_BOTH`): короткие имена считаются
-  один раз при построении снимка и отдаются Wine так же, как это делает
-  vfat-драйвер. Это убирает `hash_short_file_name` и
-  `is_legal_8dot3_name` из профиля загрузки.
-- **Индекс путей игры** (строится лениво, ~10,5 тыс. записей, ~50 мс):
-  регистронезависимый поиск существующих файлов без обхода компонентов.
-- **Кэш родительских путей**: для отсутствующего файла проверяется только
-  последний компонент, а не весь путь.
-- **Пропуск статических ассетов**: если файла с таким именем и расширением
-  (`.skins`, `.lom`, `.cmd`, `.wav`, `.ogg`) нет нигде в индексе, проба
-  отсекается до `stat`/`open`. Это безопасно: реальные ассеты находятся
-  через индекс/каталог.
-- **Быстрый отказ по индексу отключён.** Проверка «нет в индексе = нет на
-  диске» ломала текстуры: игра создаёт часть файлов после старта. Включать
-  можно только для экспериментов: `LOCKON_INDEX_FASTFAIL=1`.
+Case symlinks are not used. Wine and `fs_cache` handle case-insensitive
+lookups without them.
 
-Симлинки под регистр больше не нужны. `fix_case.py` по умолчанию удаляет
-старые ссылки; `--create` возвращает устаревший режим.
+## Measurements
 
-## Измерения
-
-| Проверка | Было | Стало |
+| Check | Before | After |
 |---|---:|---:|
-| `dir /s C:\Games\LockOn\Bazar` | 1.10 с | 0.55 с |
-| Резолв-провалы за сессию (до/после пропуска `.skins` и статики) | 63 987 | ~1 000 |
-| CPU-сэмплы первой прогрузки (perf, `cpu-clock`) | 3 862 | 2 240 |
-| `hash_short_file_name` в профиле загрузки | ~12% | 0 |
-| `is_legal_8dot3_name` в профиле загрузки | ~6% | 0 |
-| Время резолвера за сессию | 1.3 с | ~0.07 с |
+| `dir /s C:\Games\LockOn\Bazar` | 1.10 s | 0.55 s |
+| Resolve misses per session | 63,987 | ~1,000 |
+| CPU samples during first load (`perf`, `cpu-clock`) | 3,862 | 2,240 |
+| `hash_short_file_name` in the load profile | ~12% | 0 |
+| `is_legal_8dot3_name` in the load profile | ~6% | 0 |
+| Resolver time per session | 1.3 s | ~0.07 s |
 
-Профиль загрузки после оптимизаций: kernel ~25%, ntdll ~21%, libc ~13%,
-msvcrt ~8%, `fs_cache` ~7%, обработка имён в Wine (`utf8_mbstowcs`,
-`append_entry`, `match_filename_part`) ~16%, игровые DLL ~9%.
+The load profile after the optimizations is roughly: kernel 25%, ntdll 21%,
+libc 13%, msvcrt 8%, `fs_cache` 7%, Wine name handling (`utf8_mbstowcs`,
+`append_entry`, `match_filename_part`) 16%, game DLLs 9%.
 
-## Что осталось
+## What remains
 
-Первая миссия всё ещё грузится заметно дольше последующих, и при первом
-появлении новых моделей/текстур возможны рывки. Профилирование показало:
+The first mission still loads noticeably longer than subsequent missions,
+and stutter can occur when new models or textures appear for the first time.
+Profiling shows that the remaining time is spent in Wine's per-entry
+directory handling, wineserver and the game's on-demand asset loading, not in
+the file-operation cache.
 
-- главный поток в загрузке занят в основном обработкой каталогов внутри
-  Wine и кодом игры, а не нашим слоем;
-- wineserver в секунды загрузки использует 15–45% ядра; в off-CPU стеках
-  видны частые короткие `pipe_read`/`read_reply_data`;
-- GPU во время экрана загрузки простаивает, затем загружается;
-- отключение `fs_cache` не улучшает ситуацию, а ухудшает;
-- `preload_types = {"map", "world"}`, `TextureLevel = 1`, `WINEESYNC=1`
-  не убрали рывки (проверялось отдельно);
-- нативное 32-битное Wine не проверено: текущая сборка — wow64-only, а на
-  bootc-системе нет 32-битных runtime-библиотек.
+- The main thread is busy in Wine and game code, not in `fs_cache`.
+- `wineserver` uses 15–45% of one core during load; off-CPU stacks show short
+  `pipe_read`/`read_reply_data` calls.
+- The GPU is idle during the loading screen and becomes busy afterwards.
+- Disabling `fs_cache` makes loading worse.
+- `preload_types = {"map", "world"}`, `TextureLevel = 1` and `WINEESYNC=1`
+  did not remove the stutter.
+- A native 32-bit Wine build has not been tested; the current build is
+  wow64-only.
 
-Итог: LD_PRELOAD-слой убрал основную часть файловых операций и
-8.3-хэширования, но оставшееся время уходит в per-entry обработку
-каталогов Wine, wineserver и on-demand загрузку ассетов движком. Для
-дальнейшего сокращения нужен патч/сборка Wine (кэш `dir_data` по
-каталогу+маске, 32-битная сборка) либо настройки самой игры.
+Further improvement would require a Wine patch or build (for example a
+`dir_data` cache keyed by directory and mask) or game-side settings.
 
-## Диагностика
+## Diagnostics
 
-`run.sh` по умолчанию ничего не логирует. Для отладки:
+`run.sh` is quiet by default. For debugging:
 
 ```bash
-LOCKON_FSCACHE_DEBUG=1 ~/Games/LockOn/run.sh        # итоговые счётчики
-LOCKON_FSCACHE_STATS=/tmp/fs.csv ~/Games/LockOn/run.sh  # раз в секунду
-LOCKON_RESOLVE_LOG=/tmp/resolve.log ~/Games/LockOn/run.sh # пути провалов
-LOCKON_NO_FSCACHE=1 ~/Games/LockOn/run.sh           # отключить слой
+LOCKON_FSCACHE_DEBUG=1 ~/Games/LockOn/run.sh              # final counters
+LOCKON_FSCACHE_STATS=/tmp/fs.csv ~/Games/LockOn/run.sh    # once per second
+LOCKON_RESOLVE_LOG=/tmp/resolve.log ~/Games/LockOn/run.sh # failed lookups
+LOCKON_NO_FSCACHE=1 ~/Games/LockOn/run.sh                 # disable the layer
 ```
 
-Профиль CPU/off-CPU снимался через `perf record -F 99 -g -e cpu-clock
--e sched:sched_switch -p <LOCKON.EXE> -p <wineserver>`; для 64-битного
-Wine работает rootful-контейнер с `--pid=host`.
+The CPU/off-CPU profile was collected with `perf record -F 99 -g -e
+cpu-clock -e sched:sched_switch -p <LOCKON.EXE> -p <wineserver>`.
