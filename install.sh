@@ -157,7 +157,7 @@ else
     info "Игра уже распакована: $GAME_DIR"
 fi
 
-info "Правлю регистр путей (симлинки под запросы игры)"
+info "Убираю старые симлинки регистра (их заменяет fs_cache)"
 python3 "$REPO_DIR/scripts/fix_case.py" --game "$GAME_DIR" --links "$REPO_DIR/scripts/case-links.txt"
 
 # --- 5. Нативные компоненты (MSVC6 + d3dxof) --------------------------------

@@ -105,6 +105,7 @@ if [ -z "${LOCKON_NO_FSCACHE:-}" ] && [ -f "$HERE/lib/fs_cache.so" ]; then
     # Кэшируем весь drive_c: игра и Wine при старте перечисляют не только
     # Bazar/World, но и C:\windows, C:\windows\system32, Fonts.
     export LOCKON_FSCACHE_ROOT="$WINEPREFIX/drive_c"
+    export LOCKON_RESOLVE_ROOT="$GAME"
     export LD_PRELOAD="$HERE/lib/fs_cache.so${LD_PRELOAD:+:$LD_PRELOAD}"
 fi
 

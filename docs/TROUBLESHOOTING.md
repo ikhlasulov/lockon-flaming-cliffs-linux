@@ -60,7 +60,17 @@ LOCKON_VIRTUAL_DESKTOP=1 ~/Games/LockOn/run.sh
 
 ## Земля/модели пропадают, «not found» в логе
 
-Не созданы симлинки регистра. Повторите:
+Симлинки регистра больше не используются — их заменяет `fs_cache`.
+Проверьте, что он подключён:
+
+```bash
+ls -l ~/Games/LockOn/lib/fs_cache.so
+grep -n fs_cache ~/Games/LockOn/run.sh
+```
+
+Если кэш отключён (`LOCKON_NO_FSCACHE=1`), Wine всё равно найдёт файлы без
+учёта регистра, но медленнее. Старые симлинки можно удалить командой:
+
 ```bash
 python3 scripts/fix_case.py \
   --game ~/Games/LockOn/prefix/drive_c/Games/LockOn \
