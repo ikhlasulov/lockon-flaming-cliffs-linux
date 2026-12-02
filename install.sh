@@ -86,8 +86,8 @@ fi
 info "Установка в $DEST"
 mkdir -p "$DEST/lib"
 
-# Нативное разрешение первого подключённого выхода (для graphics.cfg и
-# виртуального десктопа Wine — они должны совпадать).
+# Нативное разрешение первого подключённого выхода. Оно же пишется в
+# graphics.cfg; при LOCKON_VIRTUAL_DESKTOP=1 совпадает и с размером десктопа.
 detect_resolution() {
     for status in /sys/class/drm/*/status; do
         [ -r "$status" ] || continue
@@ -203,9 +203,25 @@ info "Регистрирую MOM.dll и нативный MSXML.DLL"
 info "Настраиваю разрешение игры ($RES) и DXVK"
 python3 "$REPO_DIR/scripts/fix_graphics.py" "$GAME_DIR/Config/graphics.cfg" "${RES%x*}" "${RES#*x}"
 cp -f "$REPO_DIR/scripts/fix_graphics.py" "$DEST/lib/fix_graphics.py"
+# Vsync/FPS-лимит выставляет run.sh (по умолчанию 2× герцовки монитора,
+# чтобы меню не крутилось на 500-600 FPS и GPU не уходил в 100%).
 printf 'dxvk.tearFree = True\ndxvk.numCompilerThreads = 4\n' > "$GAME_DIR/dxvk.conf"
 
-# --- 7. Запуск и ярлык ------------------------------------------------------
+# --- 7. Кэш файловых операций ----------------------------------------------
+# Игра многократно перечисляет большие каталоги, а Wine каждый раз делает
+# getdents + lstat + getxattr на каждый файл. LD_PRELOAD-кэш убирает это.
+info "Ставлю кэш файловых операций (fs_cache.so)"
+FS_CACHE="$DEST/lib/fs_cache.so"
+if bash "$REPO_DIR/scripts/build_fs_cache.sh" "$FS_CACHE" >/dev/null 2>&1; then
+    info "fs_cache.so собран из исходников"
+else
+    info "Компилятор не найден или сборка не удалась — беру готовый fs_cache.so"
+    cp -f "$REPO_DIR/scripts/fs_cache.so" "$FS_CACHE"
+fi
+chmod 644 "$FS_CACHE" 2>/dev/null || true
+cp -f "$REPO_DIR/scripts/fs_cache.c" "$DEST/lib/fs_cache.c" 2>/dev/null || true
+
+# --- 8. Запуск и ярлык ------------------------------------------------------
 cp -f "$REPO_DIR/run.sh" "$DEST/run.sh"
 chmod +x "$DEST/run.sh"
 if [[ "$NO_SHORTCUT" == "1" ]]; then

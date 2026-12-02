@@ -46,8 +46,14 @@ export LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8
 
 ## Клики не попадают по кнопкам
 
-Разрешение игры в `Config/graphics.cfg` не совпадает с виртуальным
-десктопом в `run.sh`. `run.sh` выравнивает их автоматически при каждом
+По умолчанию игра запускается без виртуального десктопа Wine. Если клики
+уезжают, включите его:
+
+```bash
+LOCKON_VIRTUAL_DESKTOP=1 ~/Games/LockOn/run.sh
+```
+
+`run.sh` выравнивает разрешение игры и десктопа автоматически при каждом
 запуске; если правили вручную — приведите к одному значению.
 `graphics.cfg` обязательно должен быть с переводами строк CRLF — иначе игра
 пишет `ParseConfig: Can't load Config\Graphics.cfg` и падает.
@@ -66,6 +72,45 @@ python3 scripts/fix_case.py \
 Проверьте, что игра запущена именно через `run.sh` (Wine из `lib/wine`),
 а не системным Wine или другой сборкой: связка проверена на Wine 9.21,
 более новые версии Wine могут давать артефакты.
+
+## Долгая прогрузка, фризы при движении камеры
+
+Проверьте, что `run.sh` подключает кэш файловых операций:
+
+```bash
+ls -l ~/Games/LockOn/lib/fs_cache.so
+grep -n fs_cache ~/Games/LockOn/run.sh
+```
+
+В логе запуска (если добавить `LOCKON_FSCACHE_DEBUG=1`) при выходе должно
+появляться `fs_cache: stat hit=...`. Если `fs_cache.so` нет — скопируйте
+`scripts/fs_cache.so` из репозитория в `~/Games/LockOn/lib/` или соберите
+`scripts/build_fs_cache.sh`. Для диагностики кэш можно отключить:
+
+```bash
+LOCKON_NO_FSCACHE=1 ~/Games/LockOn/run.sh
+```
+
+## В меню 500+ FPS, GPU на 100%
+
+`run.sh` ограничивает FPS через `d3d9.maxFrameRate` (по умолчанию 2×
+герцовки монитора; `DXVK_FRAME_RATE` для этого D3D8-пути не работает).
+Проверьте в логе DXVK строку `d3d9.maxFrameRate = ...`.
+
+Задать вручную:
+
+```bash
+LOCKON_FPS=60 LOCKON_VSYNC=1 ~/Games/LockOn/run.sh   # 60 с vsync
+LOCKON_FPS=120 ~/Games/LockOn/run.sh                 # 120 без vsync
+LOCKON_FPS=0  ~/Games/LockOn/run.sh                  # без лимита
+```
+
+`dxvk.conf` при этом должен содержать только:
+
+```ini
+dxvk.tearFree = True
+dxvk.numCompilerThreads = 4
+```
 
 ## Хочу другое разрешение
 
