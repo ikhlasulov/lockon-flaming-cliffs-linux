@@ -71,6 +71,15 @@ class InstallValidationTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("No such directory", result.stderr)
 
+    def test_rejects_destination_inside_game(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            game = make_game(Path(tmp))
+            result = self.run_install(
+                "--game", str(game), "--dest", str(game / "install"), "--dry-run"
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("inside --game", result.stderr)
+
 
 class GraphicsTest(unittest.TestCase):
     def test_resolution_is_changed_and_crlf_is_kept(self) -> None:

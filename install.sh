@@ -191,6 +191,8 @@ if [[ "$SRC_REAL" == "$GAME_REAL" ]]; then
     COPY_GAME=0
 elif [[ "$SRC_REAL" == "$GAME_REAL"/* ]]; then
     die "The source directory is inside the target game directory. Point --game at the original game folder."
+elif [[ "$GAME_REAL" == "$SRC_REAL"/* ]]; then
+    die "The target game directory is inside --game. Choose another --dest."
 else
     COPY_GAME=1
 fi
