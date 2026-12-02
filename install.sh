@@ -1,18 +1,33 @@
 #!/usr/bin/env bash
-# Lock On: Горячие скалы 1.1 (1C) + патч 1.12b + No-CD — установщик для Linux.
-# Ставит самодостаточную папку: игра + Wine 9.21 (Kron4ek) + DXVK + префикс.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Lock On: Flaming Cliffs 1.1 — Linux/Wine adapter.
+#
+# The installer does not install the game, unpack discs, apply the 1.12b
+# patch or copy a No-CD.  It expects a prepared game directory and only sets
+# up the Linux side: a private Wine build, DXVK, the Wine prefix, the native
+# Windows components the game needs and the desktop shortcut.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST="${HOME}/Games/LockOn"
-SRC=""
+GAME_SRC=""
 DRY_RUN=0
 NO_SHORTCUT=0
+FORCE=0
+INSTALL_DEPS=0
+
 WINE_VERSION="9.21"
-DXVK_VERSION="2.7.1"
+WINE_SHA256="4e4697611a50b3b982609ed9f22f112f9e6dd3918f8acccb186f14172651c234"
 WINE_URL="https://github.com/Kron4ek/Wine-Builds/releases/download/${WINE_VERSION}/wine-${WINE_VERSION}-staging-amd64-wow64.tar.xz"
+
+DXVK_VERSION="2.7.1"
+DXVK_SHA256="d85ce7c79f57ecd765aaa1b9e7007cb875e6fde9f6d331df799bce73d513ce87"
 DXVK_URL="https://github.com/doitsujin/dxvk/releases/download/v${DXVK_VERSION}/dxvk-${DXVK_VERSION}.tar.gz"
-WINETRICKS_URL="https://raw.githubusercontent.com/Winetricks/winetricks/master/src/winetricks"
+
+WINETRICKS_VERSION="20260125"
+WINETRICKS_SHA256="431f82fc74000e6c864409f1d8fb495d696c03928808e3e8acffc45179312a7b"
+WINETRICKS_URL="https://raw.githubusercontent.com/Winetricks/winetricks/${WINETRICKS_VERSION}/src/winetricks"
 
 info()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn()  { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
@@ -20,125 +35,227 @@ die()   { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
     cat <<EOF
-Использование: ./install.sh [--src ПАПКА] [--dest ПАПКА] [--dry-run]
+Lock On: Flaming Cliffs 1.1 — Linux/Wine adapter
 
-  --src      папка с файлами игры (можно указать родительскую — файлы
-             ищутся рекурсивно). Если не указана, установщик спросит.
-  --dest     куда установить (по умолчанию ${HOME}/Games/LockOn)
-  --dry-run  только проверить исходники и показать план, ничего не ставить
-  --no-shortcut  не создавать ярлык в меню (для тестовых установок)
+Usage:
+  ./install.sh --game PATH [options]
 
-Что должно лежать в --src (рекурсивно):
+The game directory must already contain Lock On: Горячие скалы 1.1 (1C),
+the official 1.12b patch and a working No-CD.  The installer does not unpack
+discs, run the 1C setup, apply the patch or install a No-CD.
 
-  lo1.dat            CD 1
-  lo2.dat            CD 1
-  lo3.dat            CD 2
-  LO_Flaming_Cliffs_Patch_1.12b_*.exe    патч 1.12b
-  <папка No-CD>/     LOCKON.EXE + WORLD.DLL (+ DLL и Sounds)
+Options:
+  --game PATH     prepared game directory (contains LOCKON.EXE, Bazar/, Config/)
+  --dest PATH     installation directory (default: ${HOME}/Games/LockOn)
+  --dry-run       validate the game directory and print the plan
+  --force         replace an already copied game directory
+  --no-shortcut   do not create the desktop menu entry
+  --install-deps  install missing system packages with the system package manager
+  -h, --help      show this help
 
-Проще всего распаковать оба диска и положить рядом:
+Examples:
+  ./install.sh --game ~/Games/LockOn-Windows
+  ./install.sh --game /mnt/games/LockOn --dest ~/Games/LockOn
+  ./install.sh --game /mnt/games/LockOn --dry-run
 
-  ~/lockon-src/
-  ├── CD 1/  (lo1.dat, lo2.dat, install.exe, …)
-  ├── CD 2/  (lo3.dat, …)
-  ├── No-CD/ (LOCKON.EXE, WORLD.DLL, …)
-  └── Патч до 1.12b/ (LO_Flaming_Cliffs_Patch_1.12b_RusCD.exe)
-
-Если есть только образы CD 1.mdf / CD 2.mdf — распакуйте их
-(7z x "CD 1.mdf" или mdf2iso + монтирование), установщику нужны .dat.
-
-Результат: <dest>/lib/wine (Wine ${WINE_VERSION}), <dest>/prefix (префикс),
-<dest>/run.sh и ярлык «Lock On: Горячие скалы» в меню приложений.
+Result:
+  <dest>/lib/wine/          Wine ${WINE_VERSION} staging (Kron4ek, wow64)
+  <dest>/lib/dxvk/          DXVK ${DXVK_VERSION}
+  <dest>/prefix/            Wine prefix (Windows XP)
+  <dest>/run.sh             launcher
+  <dest>/icon.png           application icon
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --src)     SRC="${2:-}"; shift 2 ;;
-        --dest)    DEST="${2:-}"; shift 2 ;;
-        --dry-run) DRY_RUN=1; shift ;;
-        --no-shortcut) NO_SHORTCUT=1; shift ;;
-        -h|--help) usage; exit 0 ;;
-        *) die "Неизвестный аргумент: $1 (см. --help)" ;;
+        --game)         [[ $# -ge 2 ]] || die "Missing value for --game"; GAME_SRC="$2"; shift 2 ;;
+        --dest)         [[ $# -ge 2 ]] || die "Missing value for --dest"; DEST="$2"; shift 2 ;;
+        --dry-run)      DRY_RUN=1; shift ;;
+        --force)        FORCE=1; shift ;;
+        --no-shortcut)  NO_SHORTCUT=1; shift ;;
+        --install-deps) INSTALL_DEPS=1; shift ;;
+        -h|--help)      usage; exit 0 ;;
+        *) die "Unknown argument: $1 (see --help)" ;;
     esac
 done
 
-for cmd in curl tar python3; do
-    command -v "$cmd" >/dev/null || die "Не найдено: $cmd"
-done
-
-if [[ -z "$SRC" ]]; then
-    usage
-    echo
-    [[ -t 0 ]] || die "Укажите --src"
-    read -rp "Путь к папке с файлами игры: " SRC
+if [[ -z "$GAME_SRC" ]]; then
+    [[ -t 0 ]] || die "Use --game PATH (see --help)"
+    printf 'Path to the prepared Lock On directory: '
+    read -r GAME_SRC
 fi
-[[ -d "$SRC" ]] || die "Нет такой папки: $SRC"
+[[ -n "$GAME_SRC" ]] || die "Empty game path"
+GAME_SRC="$(realpath -e "$GAME_SRC" 2>/dev/null)" || die "No such directory: $GAME_SRC"
+[[ -d "$GAME_SRC" ]] || die "Not a directory: $GAME_SRC"
 
-info "Проверяю исходники в $SRC"
-python3 "$REPO_DIR/scripts/extract_game.py" --src "$SRC" --check || \
-    die "Исходники не подходят — см. сообщения выше (--src указывает на папку с lo1/lo2/lo3.dat, патчем и No-CD)"
-if [[ "$DRY_RUN" == "1" ]]; then
-    info "Проверка пройдена (--dry-run). Установка не выполнялась."
+find_ci() {
+    # find_ci DIR NAME KIND — print the first case-insensitive match.
+    local dir="$1" name="$2" kind="${3:-any}"
+    local expr=(-maxdepth 1)
+    case "$kind" in
+        f) expr+=(-type f) ;;
+        d) expr+=(-type d) ;;
+    esac
+    find "$dir" "${expr[@]}" -iname "$name" -print -quit 2>/dev/null || true
+}
+
+validate_game() {
+    local dir="$1" exe bazar config missing=0
+    exe="$(find_ci "$dir" 'lockon.exe' f)"
+    bazar="$(find_ci "$dir" 'bazar' d)"
+    config="$(find "$dir" -maxdepth 2 -ipath '*/config/graphics.cfg' -print -quit 2>/dev/null || true)"
+
+    info "Game directory: $dir"
+    if [[ -n "$exe" ]]; then
+        echo "    LOCKON.EXE       yes  ($(basename "$exe"))"
+    else
+        echo "    LOCKON.EXE       MISSING"
+        missing=1
+    fi
+    if [[ -n "$bazar" ]]; then
+        echo "    Bazar/           yes  ($(basename "$bazar"))"
+    else
+        echo "    Bazar/           MISSING"
+        missing=1
+    fi
+    if [[ -n "$config" ]]; then
+        echo "    Config/          yes  (graphics.cfg)"
+    else
+        echo "    Config/          MISSING (Config/graphics.cfg)"
+        missing=1
+    fi
+
+    if [[ "$missing" == 1 ]]; then
+        die "This is not a prepared Lock On directory. Point --game at the folder that contains LOCKON.EXE and Bazar/."
+    fi
+
+    if find_ci "$dir" '1.12_readme.rtf' f | grep -q .; then
+        echo "    patch            yes  (1.12_readme.rtf)"
+    else
+        warn "1.12b patch marker not found. The Linux fixes are tested with the official 1.12b patch."
+    fi
+}
+
+install_deps() {
+    local packages=(curl tar python3 cabextract)
+    if command -v dnf >/dev/null 2>&1; then
+        sudo dnf install -y "${packages[@]}"
+    elif command -v apt-get >/dev/null 2>&1; then
+        sudo apt-get update -qq
+        sudo apt-get install -y "${packages[@]}"
+    elif command -v pacman >/dev/null 2>&1; then
+        sudo pacman -S --noconfirm curl tar python cabextract
+    elif command -v zypper >/dev/null 2>&1; then
+        sudo zypper install -y curl tar python3 cabextract
+    else
+        die "Unsupported package manager. Install curl, tar, python3 and cabextract manually."
+    fi
+}
+
+missing_deps() {
+    local missing=()
+    for cmd in curl tar python3; do
+        command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
+    done
+    command -v cabextract >/dev/null 2>&1 || missing+=("cabextract")
+    printf '%s\n' "${missing[@]:-}"
+}
+
+if [[ "$INSTALL_DEPS" == 1 ]]; then
+    install_deps
+fi
+
+MISSING="$(missing_deps)"
+if [[ -n "$MISSING" ]]; then
+    if [[ "$DRY_RUN" == 1 ]]; then
+        warn "Missing packages: $(echo "$MISSING" | tr '\n' ' ')"
+    else
+        die "Missing packages: $(echo "$MISSING" | tr '\n' ' ')
+Install them with your package manager, or rerun with --install-deps."
+    fi
+fi
+
+validate_game "$GAME_SRC"
+
+[[ -n "$DEST" ]] || die "Empty --dest"
+DEST="$(realpath -m "$DEST")"
+case "$DEST" in
+    /|/home|"$HOME") die "Refusing to install into $DEST" ;;
+esac
+GAME_DIR="$DEST/prefix/drive_c/Games/LockOn"
+SRC_REAL="$(realpath -e "$GAME_SRC")"
+GAME_REAL="$(realpath -m "$GAME_DIR")"
+
+if [[ "$SRC_REAL" == "$GAME_REAL" ]]; then
+    COPY_GAME=0
+elif [[ "$SRC_REAL" == "$GAME_REAL"/* ]]; then
+    die "The source directory is inside the target game directory. Point --game at the original game folder."
+else
+    COPY_GAME=1
+fi
+
+if [[ "$DRY_RUN" == 1 ]]; then
+    info "Plan"
+    echo "    install to:   $DEST"
+    echo "    copy game:    $([[ "$COPY_GAME" == 1 ]] && echo yes || echo 'not needed (already in place)')"
+    echo "    Wine:         $WINE_VERSION (Kron4ek staging, wow64)"
+    echo "    DXVK:         $DXVK_VERSION"
+    echo "    shortcut:     $([[ "$NO_SHORTCUT" == 1 ]] && echo no || echo yes)"
+    echo "    force copy:   $([[ "$FORCE" == 1 ]] && echo yes || echo no)"
+    info "Validation passed (--dry-run). Nothing was changed."
     exit 0
 fi
 
-info "Установка в $DEST"
+info "Installing to $DEST"
 mkdir -p "$DEST/lib"
 
-# Нативное разрешение первого подключённого выхода. Оно же пишется в
-# graphics.cfg; при LOCKON_VIRTUAL_DESKTOP=1 совпадает и с размером десктопа.
-detect_resolution() {
-    for status in /sys/class/drm/*/status; do
-        [ -r "$status" ] || continue
-        [ "$(cat "$status" 2>/dev/null)" = "connected" ] || continue
-        modes="${status%status}modes"
-        [ -r "$modes" ] || continue
-        mode="$(head -n1 "$modes" 2>/dev/null)"
-        if [[ "$mode" =~ ^[0-9]+x[0-9]+$ ]]; then
-            echo "$mode"
-            return
-        fi
-    done
-    echo "1920x1080"
+fetch() {
+    local url="$1" out="$2" sha="$3"
+    info "Downloading $(basename "$out")"
+    curl -fL --retry 3 --progress-bar "$url" -o "$out"
+    if [[ -n "$sha" ]]; then
+        printf '%s  %s\n' "$sha" "$out" | sha256sum -c - >/dev/null \
+            || die "Checksum mismatch for $(basename "$out")"
+    fi
 }
-RES="${LOCKON_RESOLUTION:-$(detect_resolution)}"
-info "Разрешение: $RES"
 
-# --- 1. Wine 9.21 (Kron4ek) -------------------------------------------------
+# --- Wine -------------------------------------------------------------------
 if [[ ! -x "$DEST/lib/wine/bin/wine" ]]; then
-    info "Скачиваю Wine ${WINE_VERSION} (Kron4ek, ~60 МБ)"
-    curl -L --fail --progress-bar "$WINE_URL" -o "$DEST/lib/wine.tar.xz"
+    fetch "$WINE_URL" "$DEST/lib/wine.tar.xz" "$WINE_SHA256"
     tar -xf "$DEST/lib/wine.tar.xz" -C "$DEST/lib"
-    mv "$DEST"/lib/wine-*-amd64-wow64 "$DEST/lib/wine"
     rm -f "$DEST/lib/wine.tar.xz"
+    wine_dir="$(find "$DEST/lib" -maxdepth 1 -type d -name 'wine-*-amd64-wow64' -print -quit)"
+    [[ -n "$wine_dir" ]] || die "Unexpected Wine archive layout"
+    rm -rf "$DEST/lib/wine"
+    mv "$wine_dir" "$DEST/lib/wine"
 else
-    info "Wine уже установлен: $DEST/lib/wine"
+    info "Wine already present: $DEST/lib/wine"
 fi
 WINE="$DEST/lib/wine/bin/wine"
-"$WINE" --version >/dev/null || die "Wine не запускается"
+"$WINE" --version >/dev/null || die "Wine does not start"
 
-# --- 2. DXVK ----------------------------------------------------------------
+# --- DXVK -------------------------------------------------------------------
 if [[ ! -f "$DEST/lib/dxvk/.installed" ]]; then
-    info "Скачиваю DXVK ${DXVK_VERSION}"
-    curl -L --fail --progress-bar "$DXVK_URL" -o "$DEST/lib/dxvk.tar.gz"
+    fetch "$DXVK_URL" "$DEST/lib/dxvk.tar.gz" "$DXVK_SHA256"
     mkdir -p "$DEST/lib/dxvk"
     tar -xzf "$DEST/lib/dxvk.tar.gz" -C "$DEST/lib/dxvk" --strip-components=1
     rm -f "$DEST/lib/dxvk.tar.gz"
     touch "$DEST/lib/dxvk/.installed"
 fi
 
-# --- 3. Префикс -------------------------------------------------------------
+# --- Wine prefix ------------------------------------------------------------
 export WINEPREFIX="$DEST/prefix"
 if [[ ! -d "$WINEPREFIX/drive_c" ]]; then
-    info "Создаю Wine-префикс (Windows XP)"
+    info "Creating Wine prefix (Windows XP)"
     "$WINE" wineboot -i >/dev/null 2>&1 || true
 fi
 "$WINE" reg add 'HKCU\Software\Wine' /v Version /d winxp /f >/dev/null
 
-info "Ставлю DXVK в префикс"
+info "Installing DXVK into the prefix"
 for pair in "x64:system32" "x32:syswow64"; do
-    arch="${pair%%:*}"; sysdir="${pair##*:}"
+    arch="${pair%%:*}"
+    sysdir="${pair##*:}"
     for dll in d3d8 d3d9 dxgi d3d11; do
         rm -f "$WINEPREFIX/drive_c/windows/$sysdir/$dll.dll"
         cp -f "$DEST/lib/dxvk/$arch/$dll.dll" "$WINEPREFIX/drive_c/windows/$sysdir/$dll.dll"
@@ -148,48 +265,44 @@ for dll in d3d8 d3d9 dxgi d3d11; do
     "$WINE" reg add 'HKCU\Software\Wine\DllOverrides' /v "$dll" /d native /f >/dev/null
 done
 
-# --- 4. Игра ----------------------------------------------------------------
-GAME_DIR="$WINEPREFIX/drive_c/Games/LockOn"
-if [[ ! -f "$GAME_DIR/LOCKON.EXE" ]]; then
-    info "Распаковываю игру из $SRC"
-    python3 "$REPO_DIR/scripts/extract_game.py" --src "$SRC" --dst "$GAME_DIR"
+# --- Game -------------------------------------------------------------------
+if [[ "$COPY_GAME" == 1 ]]; then
+    if [[ -e "$GAME_DIR/LOCKON.EXE" || -e "$GAME_DIR/lockon.exe" ]]; then
+        if [[ "$FORCE" == 1 ]]; then
+            info "Replacing the game directory (--force)"
+            rm -rf "$GAME_DIR"
+        else
+            info "Game already copied: $GAME_DIR (use --force to replace)"
+        fi
+    fi
+    if [[ ! -e "$GAME_DIR/LOCKON.EXE" && ! -e "$GAME_DIR/lockon.exe" ]]; then
+        info "Copying the prepared game directory"
+        mkdir -p "$GAME_DIR"
+        cp -a "$GAME_SRC/." "$GAME_DIR/"
+    fi
 else
-    info "Игра уже распакована: $GAME_DIR"
+    info "Game is already in the target directory"
 fi
 
-info "Убираю старые симлинки регистра (их заменяет fs_cache)"
-python3 "$REPO_DIR/scripts/fix_case.py" --game "$GAME_DIR" --links "$REPO_DIR/scripts/case-links.txt"
+info "Removing legacy case-symlinks, if any"
+find "$GAME_DIR" -type l -delete 2>/dev/null || true
 
-# --- 5. Нативные компоненты (MSVC6 + d3dxof) --------------------------------
-if [[ ! -f "$DEST/lib/winetricks" ]]; then
-    info "Скачиваю winetricks"
-    curl -L --fail "$WINETRICKS_URL" -o "$DEST/lib/winetricks"
+# --- Native Windows components ---------------------------------------------
+if [[ -f "$DEST/lib/winetricks" ]] && \
+   printf '%s  %s\n' "$WINETRICKS_SHA256" "$DEST/lib/winetricks" | sha256sum -c - >/dev/null 2>&1; then
+    info "winetricks already present and verified"
+else
+    fetch "$WINETRICKS_URL" "$DEST/lib/winetricks" "$WINETRICKS_SHA256"
     chmod +x "$DEST/lib/winetricks"
 fi
-ensure_cabextract() {
-    command -v cabextract >/dev/null && return 0
-    info "Нужен cabextract (распаковка DLL из DirectX/VC6) — ставлю"
-    if command -v dnf >/dev/null; then
-        # bootc/immutable: обычная установка запрещена, нужен --transient
-        sudo dnf install --transient -y cabextract >/dev/null 2>&1 || \
-        sudo dnf install -y cabextract >/dev/null 2>&1 || true
-    elif command -v apt-get >/dev/null; then
-        sudo apt-get update -qq >/dev/null 2>&1 || true
-        sudo apt-get install -y cabextract >/dev/null 2>&1 || true
-    elif command -v pacman >/dev/null; then
-        sudo pacman -S --noconfirm cabextract >/dev/null 2>&1 || true
-    fi
-    command -v cabextract >/dev/null || die "Установите cabextract и повторите запуск"
-}
-ensure_cabextract
-info "Ставлю нативный MSVC6-рантайм и d3dxof из DirectX 9 (winetricks)"
-PATH="$DEST/lib/wine/bin:$PATH" "$DEST/lib/winetricks" -q vcrun6 d3dxof >/dev/null 2>&1 || \
-    warn "winetricks вернул ошибку — проверьте: $DEST/lib/winetricks -q vcrun6 d3dxof"
 
-# --- 6. Регистрация MSXML/MOM и настройка графики ---------------------------
-info "Регистрирую MOM.dll и нативный MSXML.DLL"
-( cd "$GAME_DIR" && "$WINE" regsvr32 /s MOM.dll >/dev/null 2>&1 || true )
-( cd "$GAME_DIR" && "$WINE" regsvr32 /s MSXML.DLL >/dev/null 2>&1 || true )
+info "Installing native MSVC6 runtime and d3dxof from DirectX 9 (winetricks)"
+PATH="$DEST/lib/wine/bin:$PATH" "$DEST/lib/winetricks" -q vcrun6 d3dxof >/dev/null 2>&1 || \
+    warn "winetricks returned an error. Check: $DEST/lib/winetricks -q vcrun6 d3dxof"
+
+info "Registering MOM.dll and the native MSXML.DLL"
+( cd "$GAME_DIR" && "$WINE" regsvr32 /s MOM.dll ) >/dev/null 2>&1 || true
+( cd "$GAME_DIR" && "$WINE" regsvr32 /s MSXML.DLL ) >/dev/null 2>&1 || true
 "$WINE" reg add 'HKLM\Software\Classes\CLSID\{2933BF90-7B36-11D2-B20E-00C04F983E60}\InprocServer32' \
     /ve /d 'C:\Games\LockOn\MSXML.DLL' /f >/dev/null
 "$WINE" reg add 'HKLM\Software\Classes\CLSID\{CFC399AF-D876-11D0-9C10-00C04FC99C8E}\InprocServer32' \
@@ -199,41 +312,56 @@ info "Регистрирую MOM.dll и нативный MSXML.DLL"
 "$WINE" reg add 'HKLM\Software\Microsoft\DirectX' /v InstalledVersion /d '4.09.00.0904' /f >/dev/null
 "$WINE" reg add 'HKCU\Control Panel\International' /v sLanguage /d RUS /f >/dev/null
 "$WINE" reg add 'HKCU\Control Panel\International' /v Locale /d 00000419 /f >/dev/null
+"$WINE" reg add 'HKLM\System\CurrentControlSet\Control\Nls\CodePage' /v ACP /d 1251 /f >/dev/null
 
-info "Настраиваю разрешение игры ($RES) и DXVK"
-python3 "$REPO_DIR/scripts/fix_graphics.py" "$GAME_DIR/Config/graphics.cfg" "${RES%x*}" "${RES#*x}"
+# --- Graphics and performance ----------------------------------------------
+RES="${LOCKON_RESOLUTION:-}"
+if [[ -z "$RES" ]]; then
+    for status in /sys/class/drm/*/status; do
+        [[ -r "$status" ]] || continue
+        [[ "$(cat "$status" 2>/dev/null)" == "connected" ]] || continue
+        modes="${status%status}modes"
+        [[ -r "$modes" ]] || continue
+        mode="$(head -n1 "$modes" 2>/dev/null)"
+        if [[ "$mode" =~ ^[0-9]+x[0-9]+$ ]]; then
+            RES="$mode"
+            break
+        fi
+    done
+fi
+RES="${RES:-1920x1080}"
+CONFIG_FILE="$(find "$GAME_DIR" -maxdepth 2 -ipath '*/config/graphics.cfg' -print -quit 2>/dev/null || true)"
+[[ -n "$CONFIG_FILE" ]] || die "Config/graphics.cfg not found in $GAME_DIR"
+info "Setting game resolution to $RES"
+python3 "$REPO_DIR/scripts/fix_graphics.py" \
+    "$CONFIG_FILE" "${RES%x*}" "${RES#*x}"
 cp -f "$REPO_DIR/scripts/fix_graphics.py" "$DEST/lib/fix_graphics.py"
-# Vsync/FPS-лимит выставляет run.sh (по умолчанию 2× герцовки монитора,
-# чтобы меню не крутилось на 500-600 FPS и GPU не уходил в 100%).
 printf 'dxvk.tearFree = True\ndxvk.numCompilerThreads = 4\n' > "$GAME_DIR/dxvk.conf"
 
-# --- 7. Кэш файловых операций ----------------------------------------------
-# Игра многократно перечисляет большие каталоги, а Wine каждый раз делает
-# getdents + lstat + getxattr на каждый файл. LD_PRELOAD-кэш убирает это.
-info "Ставлю кэш файловых операций (fs_cache.so)"
+info "Installing the file-operation cache (fs_cache.so)"
 FS_CACHE="$DEST/lib/fs_cache.so"
 if bash "$REPO_DIR/scripts/build_fs_cache.sh" "$FS_CACHE" >/dev/null 2>&1; then
-    info "fs_cache.so собран из исходников"
+    info "fs_cache.so built from source"
 else
-    info "Компилятор не найден или сборка не удалась — беру готовый fs_cache.so"
+    info "Compiler not found or build failed; using the prebuilt fs_cache.so"
     cp -f "$REPO_DIR/scripts/fs_cache.so" "$FS_CACHE"
 fi
 chmod 644 "$FS_CACHE" 2>/dev/null || true
 cp -f "$REPO_DIR/scripts/fs_cache.c" "$DEST/lib/fs_cache.c" 2>/dev/null || true
 
-# --- 8. Запуск и ярлык ------------------------------------------------------
+# --- Launcher and desktop entry --------------------------------------------
 cp -f "$REPO_DIR/run.sh" "$DEST/run.sh"
 chmod +x "$DEST/run.sh"
-if [[ "$NO_SHORTCUT" == "1" ]]; then
-    warn "Ярлык не создаю (--no-shortcut)."
+if [[ "$NO_SHORTCUT" == 1 ]]; then
+    warn "Desktop entry not created (--no-shortcut)."
 else
     bash "$REPO_DIR/scripts/make_shortcut.sh" "$DEST" "$REPO_DIR/assets/logo.png"
 fi
 
 cp -f "$REPO_DIR/docs/README-LINUX.txt" "$GAME_DIR/README-LINUX.txt" 2>/dev/null || true
 
-info "Готово!"
+info "Done"
 echo
-echo "  Запуск:  $DEST/run.sh"
-echo "  Ярлык:   «Lock On: Горячие скалы» в меню приложений"
-echo "  Папка:   $DEST"
+echo "  Run:     $DEST/run.sh"
+echo "  Menu:    Lock On: Горячие скалы"
+echo "  Folder:  $DEST"

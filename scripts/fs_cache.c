@@ -1,4 +1,6 @@
 /*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
  * fs_cache.c - LD_PRELOAD кэш файловых операций для Lock On под Wine.
  *
  * Зачем: игра при загрузке/движении по миссии многократно перечисляет
