@@ -1,2 +1,21 @@
+# Python bytecode
 __pycache__/
-*.pyc
+*.py[cod]
+
+# Local test installations and downloads
+/dist/
+*.tar.gz
+*.tar.xz
+*.zip
+
+# Editor and OS files
+*.swp
+*.swo
+*~
+.DS_Store
+.idea/
+.vscode/
+
+# Logs and local configuration
+*.log
+lockon.env
