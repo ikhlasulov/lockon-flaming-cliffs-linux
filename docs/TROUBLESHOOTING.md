@@ -3,7 +3,7 @@
 ## The installer says the directory is not a prepared game directory
 
 `--game` must point to the folder that directly contains `LOCKON.EXE`,
-`Bazar/` and `Config/graphics.cfg`. Do not point it at a disc image, an
+`Bazar/` and `Config/Graphics.cfg` (or its lowercase variant). Do not point it at a disc image, an
 installer or a parent folder.
 
 ## The installer warns that patch 1.12b was not detected
@@ -81,7 +81,7 @@ offset, enable it:
 LOCKON_VIRTUAL_DESKTOP=1 ~/Games/LockOn/run.sh
 ```
 
-`Config/graphics.cfg` must keep CRLF line endings. The launcher rewrites it
+`Config/Graphics.cfg` must keep CRLF line endings. The launcher rewrites it
 with the correct line endings on every start.
 
 ## Ground or models disappear, the log says `not found`
@@ -118,10 +118,45 @@ LOCKON_FPS=120 ~/Games/LockOn/run.sh                 # 120 FPS without vsync
 LOCKON_FPS=0 ~/Games/LockOn/run.sh                   # no limit
 ```
 
+## The 3D view is stretched on a 16:9 or 16:10 monitor
+
+The launcher sets the aspect on every start. Check that the `Simulation`
+block in `Config/Graphics.cfg` has the same aspect as the resolution:
+
+```bash
+grep -n 'aspect' ~/Games/LockOn/prefix/drive_c/Games/LockOn/Config/Graphics.cfg
+```
+
+At 1920x1200 it should be `1.6` in `DisplayMode`, `Interface` and
+`Simulation`; `AVI` stays `1.3333`. If the file contains a stale lowercase
+`Config/graphics.cfg`, the editor updates both variants.
+
+If the view is geometrically correct but too narrow or too wide, choose the
+FOV mode:
+
+```bash
+LOCKON_FOV=off ~/Games/LockOn/run.sh    # stock 4:3 angles
+LOCKON_FOV=hor+ ~/Games/LockOn/run.sh   # preserve vertical FOV (default)
+```
+
+For a custom monitor aspect:
+
+```bash
+LOCKON_ASPECT=2.3889 ~/Games/LockOn/run.sh   # 21:9
+```
+
+To return to the original files:
+
+```bash
+python3 ~/Games/LockOn/lib/fix_graphics.py \
+    --game ~/Games/LockOn/prefix/drive_c/Games/LockOn --restore
+```
+
 ## I want a different resolution
 
 ```bash
 LOCKON_RESOLUTION=1600x900 ~/Games/LockOn/run.sh
 ```
 
-The launcher updates `Config/graphics.cfg` and the virtual desktop size.
+The launcher updates `Config/Graphics.cfg` and the virtual desktop size.
+The aspect is derived from the resolution unless `LOCKON_ASPECT` is set.

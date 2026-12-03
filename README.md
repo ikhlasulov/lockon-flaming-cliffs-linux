@@ -45,7 +45,7 @@ LockOn/
 ├── LOCKON.EXE
 ├── Bazar/
 ├── Config/
-│   └── graphics.cfg
+│   └── Graphics.cfg
 ├── 1.12_readme.rtf      # marker of the official 1.12b patch
 └── ...
 ```
@@ -109,8 +109,8 @@ installation directory is `~/Games/LockOn`.
 ```
 
 The installer checks that the directory contains `LOCKON.EXE`, `Bazar/` and
-`Config/graphics.cfg`. If the `1.12_readme.rtf` marker is missing, it warns
-that the official 1.12b patch was not detected.
+`Config/Graphics.cfg` (or its lowercase variant). If the `1.12_readme.rtf`
+marker is missing, it warns that the official 1.12b patch was not detected.
 
 ### What the installer does
 
@@ -151,6 +151,8 @@ Launch **Lock On: Горячие скалы** from the application menu, run
 | Variable | Default | Meaning |
 |---|---|---|
 | `LOCKON_RESOLUTION` | native display mode | `1600x900`, `1920x1080`, … |
+| `LOCKON_ASPECT` | `auto` | display aspect; `auto` derives it from the resolution |
+| `LOCKON_FOV` | `hor+` | widescreen FOV compensation; `off` keeps the stock 4:3 angles |
 | `LOCKON_FPS` | `2 × refresh rate` | frame limit; `0` disables it |
 | `LOCKON_VSYNC` | automatic | `1` or `0` |
 | `LOCKON_VIRTUAL_DESKTOP` | off | `1` enables a Wine virtual desktop |
@@ -165,6 +167,14 @@ Example:
 LOCKON_RESOLUTION=1600x900 LOCKON_FPS=60 ~/Games/LockOn/run.sh
 ```
 
+Lock On supports widescreen natively through the `aspect` field in
+`Config/Graphics.cfg`. The launcher sets it for `DisplayMode`, `Interface`
+and `Simulation` on every start and, by default, applies Hor+ compensation:
+the horizontal field of view grows while the vertical field of view stays the
+same. Set `LOCKON_FOV=off` to keep the stock 4:3 view angles, or use a custom
+`LOCKON_ASPECT` for an unusual monitor. The separate `AVI` block stays 4:3
+for movie recording.
+
 ## What this project fixes
 
 | Problem | Solution |
@@ -174,6 +184,7 @@ LOCKON_RESOLUTION=1600x900 LOCKON_FPS=60 ~/Games/LockOn/run.sh
 | Missing ground textures, slow directory lookups | Wine's case handling plus the `fs_cache` LD_PRELOAD layer |
 | `??` instead of Russian text | Russian locale and code page 1251 |
 | Clicks miss buttons in fullscreen | native resolution, no virtual desktop by default |
+| Stretched 3D view on 16:9/16:10 | correct `Simulation`/`Interface` aspect and Hor+ FOV |
 | 500+ FPS in menus, GPU at 100% | DXVK frame limit at twice the refresh rate |
 | MSVC6 exception errors | native MSVC6 runtime through winetricks |
 
@@ -201,7 +212,7 @@ bug report.
 install.sh                 Wine environment installer
 run.sh                     game launcher
 uninstall.sh               shortcut and installation removal
-scripts/fix_graphics.py    resolution editor that preserves CRLF
+scripts/fix_graphics.py    resolution/aspect/Hor+ editor that preserves CRLF
 scripts/fs_cache.c         LD_PRELOAD file-operation cache (source)
 scripts/fs_cache.so        prebuilt x86_64 fallback
 scripts/build_fs_cache.sh  builds fs_cache.so
@@ -213,6 +224,7 @@ docs/GAME-FILES.md         prepared game directory and legal notes
 docs/README-LINUX.txt      short note copied into the game directory
 assets/logo.png            project logo
 tests/                     validation and launcher tests
+mods/widescreen/           standalone widescreen patcher and manual notes
 ```
 
 ## Credits

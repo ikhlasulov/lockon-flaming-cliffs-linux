@@ -15,9 +15,12 @@ Runtime:
   * Windows XP Wine prefix in prefix/
   * frame limit: 2x monitor refresh rate (run.sh, d3d9.maxFrameRate)
   * file-operation cache: lib/fs_cache.so
+  * widescreen: aspect set in Config/Graphics.cfg on every start, Hor+ FOV
 
 Useful variables:
   LOCKON_RESOLUTION=1600x900
+  LOCKON_ASPECT=auto
+  LOCKON_FOV=hor+
   LOCKON_FPS=60
   LOCKON_VSYNC=1
   LOCKON_VIRTUAL_DESKTOP=1

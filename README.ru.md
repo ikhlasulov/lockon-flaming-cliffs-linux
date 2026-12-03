@@ -45,7 +45,7 @@ LockOn/
 ├── LOCKON.EXE
 ├── Bazar/
 ├── Config/
-│   └── graphics.cfg
+│   └── Graphics.cfg
 ├── 1.12_readme.rtf      # маркер официального патча 1.12b
 └── ...
 ```
@@ -108,8 +108,9 @@ cd lockon-flaming-cliffs-linux
 ```
 
 Установщик проверяет, что в каталоге есть `LOCKON.EXE`, `Bazar/` и
-`Config/graphics.cfg`. Если маркер `1.12_readme.rtf` отсутствует, он
-предупреждает, что официальный патч 1.12b не обнаружен.
+`Config/Graphics.cfg` (или его вариант в нижнем регистре). Если маркер
+`1.12_readme.rtf` отсутствует, он предупреждает, что официальный патч
+1.12b не обнаружен.
 
 ### Что делает установщик
 
@@ -149,6 +150,8 @@ cd lockon-flaming-cliffs-linux
 | Переменная | По умолчанию | Значение |
 |---|---|---|
 | `LOCKON_RESOLUTION` | нативный режим | `1600x900`, `1920x1080`, … |
+| `LOCKON_ASPECT` | `auto` | аспект; `auto` вычисляет его из разрешения |
+| `LOCKON_FOV` | `hor+` | компенсация FOV для широкоформата; `off` — штатные углы 4:3 |
 | `LOCKON_FPS` | `2 × герцовки` | лимит FPS; `0` — без лимита |
 | `LOCKON_VSYNC` | автоматически | `1` или `0` |
 | `LOCKON_VIRTUAL_DESKTOP` | выключен | `1` включает виртуальный десктоп Wine |
@@ -163,6 +166,13 @@ cd lockon-flaming-cliffs-linux
 LOCKON_RESOLUTION=1600x900 LOCKON_FPS=60 ~/Games/LockOn/run.sh
 ```
 
+Lock On поддерживает широкоформат штатно — через поле `aspect` в
+`Config/Graphics.cfg`. Лаунчер выставляет его для `DisplayMode`, `Interface`
+и `Simulation` при каждом запуске и по умолчанию включает Hor+: горизонтальный
+угол обзора расширяется, вертикальный сохраняется. `LOCKON_FOV=off` оставляет
+штатные углы 4:3, `LOCKON_ASPECT` задаёт аспект вручную для нестандартного
+монитора. Блок `AVI` остаётся 4:3 — для записи видео.
+
 ## Что исправляет проект
 
 | Проблема | Решение |
@@ -172,6 +182,7 @@ LOCKON_RESOLUTION=1600x900 LOCKON_FPS=60 ~/Games/LockOn/run.sh
 | Пропадающие текстуры земли, медленный поиск файлов | обработка регистра Wine и слой `fs_cache` |
 | «??» вместо русского текста | русская локаль и кодовая страница 1251 |
 | Клики мимо кнопок в полноэкранном режиме | нативное разрешение, без виртуального десктопа |
+| Растянутый 3D-вид на 16:9/16:10 | корректный `aspect` для `Simulation`/`Interface` и Hor+ FOV |
 | 500+ FPS в меню, GPU на 100% | лимит DXVK в 2× герцовки монитора |
 | Ошибки исключений MSVC6 | нативный рантайм MSVC6 через winetricks |
 
@@ -199,7 +210,7 @@ LOCKON_RESOLUTION=1600x900 LOCKON_FPS=60 ~/Games/LockOn/run.sh
 install.sh                 установщик окружения Wine
 run.sh                     запуск игры
 uninstall.sh               удаление ярлыка и установки
-scripts/fix_graphics.py    правка разрешения с сохранением CRLF
+scripts/fix_graphics.py    правка разрешения/аспекта/Hor+ с сохранением CRLF
 scripts/fs_cache.c         LD_PRELOAD-кэш файловых операций (исходник)
 scripts/fs_cache.so        готовый fallback для x86_64
 scripts/build_fs_cache.sh  сборка fs_cache.so
@@ -211,6 +222,7 @@ docs/GAME-FILES.md         подготовленный каталог игры 
 docs/README-LINUX.txt      короткая памятка, копируется в каталог игры
 assets/logo.png            логотип проекта
 tests/                     тесты валидации и лаунчера
+mods/widescreen/           самостоятельный патч широкоформата и памятка
 ```
 
 ## Благодарности

@@ -15,7 +15,7 @@ LockOn/
 │   ├── Terrain/
 │   └── World/
 ├── Config/
-│   └── graphics.cfg
+│   └── Graphics.cfg
 ├── MSXML.DLL
 ├── MOM.dll
 ├── 1.12_readme.rtf      # official 1.12b patch marker
@@ -26,7 +26,7 @@ The exact file list depends on the edition. The installer only requires:
 
 - `LOCKON.EXE` (case-insensitive);
 - a `Bazar/` directory;
-- `Config/graphics.cfg`.
+- `Config/Graphics.cfg` (the lowercase variant is accepted too).
 
 If the official 1.12b patch marker is missing, the installer continues but
 prints a warning. The project has been tested with the official 1.12b patch.
