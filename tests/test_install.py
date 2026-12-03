@@ -108,5 +108,176 @@ class GraphicsTest(unittest.TestCase):
             self.assertNotIn(b"\n", data.replace(b"\r\n", b""))
 
 
+FULL_CONFIG = (
+    b"DisplayMode\r\n"
+    b"{\r\n"
+    b"    resolution = {1024, 768};\r\n"
+    b"    bpp = 32;\r\n"
+    b"    fullscreen = 1;\r\n"
+    b"    aspect = 1.333333373;\r\n"
+    b"    Interface\r\n"
+    b"    {\r\n"
+    b"        resolution = {1024, 768};\r\n"
+    b"        bpp = 32;\r\n"
+    b"        fullscreen = 1;\r\n"
+    b"    }\r\n"
+    b"    Simulation\r\n"
+    b"    {\r\n"
+    b"        resolution = {1024, 768};\r\n"
+    b"        bpp = 32;\r\n"
+    b"        fullscreen = 1;\r\n"
+    b"        aspect = 1.333333373;\r\n"
+    b"    }\r\n"
+    b"    AVI\r\n"
+    b"    {\r\n"
+    b"        resolution = {640, 480};\r\n"
+    b"        fullscreen = 0;\r\n"
+    b"        aspect = 1.3333;\r\n"
+    b"    }\r\n"
+    b"}\r\n"
+)
+
+LOWER_CONFIG = (
+    b"DisplayMode\r\n"
+    b"{\r\n"
+    b"    resolution = {800, 600};\r\n"
+    b"    aspect = 1.3333;\r\n"
+    b"    Interface\r\n"
+    b"    {\r\n"
+    b"        resolution = {800, 600};\r\n"
+    b"    }\r\n"
+    b"    Simulation\r\n"
+    b"    {\r\n"
+    b"        resolution = {800, 600};\r\n"
+    b"        aspect = 1.3333;\r\n"
+    b"    }\r\n"
+    b"    AVI\r\n"
+    b"    {\r\n"
+    b"        resolution = {640, 480};\r\n"
+    b"        aspect = 1.3333;\r\n"
+    b"    }\r\n"
+    b"}\r\n"
+)
+
+SNAP_VIEWS = (
+    b'Snap = {}\r\n'
+    b'Snap[1][1] = {}\r\n'
+    b'Snap[1][1]["viewAngle"] = 60\r\n'
+    b'Snap[1][2] = {}\r\n'
+    b'Snap[1][2]["viewAngle"] = 90\r\n'
+)
+
+VIEW_LUA = (
+    b"ExternalViewAngleDefault = 60.0\r\n"
+    b"CameraViewAngleLimits = {}\r\n"
+    b"CameraViewAngleLimits[PlaneIndex.iSu_27] = {20.0, 120.0}\r\n"
+)
+
+
+def make_widescreen_game(root: Path) -> Path:
+    game = root / "LockOn"
+    (game / "Bazar").mkdir(parents=True)
+    (game / "Config" / "View").mkdir(parents=True)
+    (game / "LOCKON.EXE").write_bytes(b"MZ")
+    (game / "Config" / "Graphics.cfg").write_bytes(FULL_CONFIG)
+    (game / "Config" / "graphics.cfg").write_bytes(LOWER_CONFIG)
+    (game / "Config" / "View" / "View.lua").write_bytes(VIEW_LUA)
+    (game / "Config" / "View" / "SnapViews.lua").write_bytes(SNAP_VIEWS)
+    (game / "Config" / "View" / "SnapViewsDefault.lua").write_bytes(SNAP_VIEWS)
+    return game
+
+
+class WidescreenTest(unittest.TestCase):
+    def run_script(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(FIX_GRAPHICS), *args],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    def test_aspect_in_all_display_blocks_and_avi_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            game = make_widescreen_game(Path(tmp))
+            result = self.run_script(
+                "--game", str(game), "--resolution", "1920x1080", "--fov", "hor+"
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            data = (game / "Config" / "Graphics.cfg").read_bytes()
+            self.assertEqual(data.count(b"resolution = {1920, 1080};"), 3)
+            self.assertEqual(data.count(b"aspect = 1.777777778;"), 3)
+            # AVI keeps its recording resolution and 4:3 aspect.
+            self.assertIn(b"resolution = {640, 480};", data)
+            self.assertIn(b"aspect = 1.3333;", data)
+            self.assertIn(b"\r\n", data)
+
+            lower = (game / "Config" / "graphics.cfg").read_bytes()
+            self.assertEqual(lower.count(b"resolution = {1920, 1080};"), 3)
+            self.assertEqual(lower.count(b"aspect = 1.777777778;"), 3)
+            self.assertIn(b"resolution = {640, 480};", lower)
+            self.assertIn(b"aspect = 1.3333;", lower)
+
+    def test_hor_plus_scales_views_and_is_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            game = make_widescreen_game(Path(tmp))
+            args = (
+                "--game",
+                str(game),
+                "--resolution",
+                "1920x1080",
+                "--fov",
+                "hor+",
+            )
+            result = self.run_script(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            snap = (game / "Config" / "View" / "SnapViews.lua").read_text(
+                encoding="latin-1"
+            )
+            self.assertIn('"viewAngle"] = 80', snap)
+            self.assertIn('"viewAngle"] = 120', snap)
+            view = (game / "Config" / "View" / "View.lua").read_text(
+                encoding="latin-1"
+            )
+            self.assertIn("ExternalViewAngleDefault = 80", view)
+            self.assertIn("{20.0, 121}", view)
+
+            files = [
+                game / "Config" / "Graphics.cfg",
+                game / "Config" / "graphics.cfg",
+                game / "Config" / "View" / "View.lua",
+                game / "Config" / "View" / "SnapViews.lua",
+                game / "Config" / "View" / "SnapViewsDefault.lua",
+            ]
+            before = [p.read_bytes() for p in files]
+            result = self.run_script(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(before, [p.read_bytes() for p in files])
+
+    def test_restore_returns_original_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            game = make_widescreen_game(Path(tmp))
+            originals = {
+                p.relative_to(game): p.read_bytes()
+                for p in [
+                    game / "Config" / "Graphics.cfg",
+                    game / "Config" / "graphics.cfg",
+                    game / "Config" / "View" / "View.lua",
+                    game / "Config" / "View" / "SnapViews.lua",
+                    game / "Config" / "View" / "SnapViewsDefault.lua",
+                ]
+            }
+            result = self.run_script(
+                "--game", str(game), "--resolution", "1920x1080", "--fov", "hor+"
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = self.run_script("--game", str(game), "--restore")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for relative, data in originals.items():
+                self.assertEqual((game / relative).read_bytes(), data, str(relative))
+            self.assertFalse((game / "Config" / "View" / ".widescreen.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
