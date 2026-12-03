@@ -14,6 +14,8 @@ Usage: run.sh [--help]
 
 Environment:
   LOCKON_RESOLUTION=WxH   override the detected display resolution
+  LOCKON_ASPECT=auto|N    override the display aspect (auto from resolution)
+  LOCKON_FOV=hor+|off     widescreen FOV compensation (default: hor+)
   LOCKON_FPS=N            frame limit (0 = unlimited, default: 2x refresh rate)
   LOCKON_VSYNC=0|1        force vsync off/on
   LOCKON_VIRTUAL_DESKTOP=1  run inside a Wine virtual desktop
@@ -133,12 +135,15 @@ if [ -z "${LOCKON_NO_FSCACHE:-}" ] && [ -f "$HERE/lib/fs_cache.so" ]; then
     export LD_PRELOAD="$HERE/lib/fs_cache.so${LD_PRELOAD:+:$LD_PRELOAD}"
 fi
 
+# The engine opens Config\Graphics.cfg (capital G).  The editor updates
+# every case variant of Graphics.cfg it finds, so a stale lowercase copy
+# cannot leave the 3D view at 4:3.
 if [ -f "$HERE/lib/fix_graphics.py" ]; then
-    CONFIG_FILE="$(find "$GAME" -maxdepth 2 -ipath '*/config/graphics.cfg' -print -quit 2>/dev/null || true)"
-    if [ -n "$CONFIG_FILE" ]; then
-        python3 "$HERE/lib/fix_graphics.py" "$CONFIG_FILE" \
-            "${RES%x*}" "${RES#*x}" >/dev/null 2>&1 || true
-    fi
+    python3 "$HERE/lib/fix_graphics.py" \
+        --game "$GAME" \
+        --resolution "$RES" \
+        --aspect "${LOCKON_ASPECT:-auto}" \
+        --fov "${LOCKON_FOV:-hor+}" >/dev/null 2>&1 || true
 fi
 
 cd "$GAME"

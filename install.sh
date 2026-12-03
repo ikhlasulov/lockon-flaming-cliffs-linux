@@ -120,9 +120,9 @@ validate_game() {
         missing=1
     fi
     if [[ -n "$config" ]]; then
-        echo "    Config/          yes  (graphics.cfg)"
+        echo "    Config/          yes  ($(basename "$config"))"
     else
-        echo "    Config/          MISSING (Config/graphics.cfg)"
+        echo "    Config/          MISSING (Config/Graphics.cfg)"
         missing=1
     fi
 
@@ -333,10 +333,13 @@ if [[ -z "$RES" ]]; then
 fi
 RES="${RES:-1920x1080}"
 CONFIG_FILE="$(find "$GAME_DIR" -maxdepth 2 -ipath '*/config/graphics.cfg' -print -quit 2>/dev/null || true)"
-[[ -n "$CONFIG_FILE" ]] || die "Config/graphics.cfg not found in $GAME_DIR"
-info "Setting game resolution to $RES"
+[[ -n "$CONFIG_FILE" ]] || die "Config/Graphics.cfg not found in $GAME_DIR"
+info "Setting game resolution to $RES (widescreen aspect, Hor+ FOV)"
 python3 "$REPO_DIR/scripts/fix_graphics.py" \
-    "$CONFIG_FILE" "${RES%x*}" "${RES#*x}"
+    --game "$GAME_DIR" \
+    --resolution "$RES" \
+    --aspect "${LOCKON_ASPECT:-auto}" \
+    --fov "${LOCKON_FOV:-hor+}"
 cp -f "$REPO_DIR/scripts/fix_graphics.py" "$DEST/lib/fix_graphics.py"
 printf 'dxvk.tearFree = True\ndxvk.numCompilerThreads = 4\n' > "$GAME_DIR/dxvk.conf"
 
