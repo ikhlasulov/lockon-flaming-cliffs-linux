@@ -218,6 +218,42 @@ class WidescreenTest(unittest.TestCase):
             self.assertIn(b"resolution = {640, 480};", lower)
             self.assertIn(b"aspect = 1.3333;", lower)
 
+    def test_block_name_with_equals_on_its_own_line_is_updated(self) -> None:
+        config = (
+            b"DisplayMode =\r\n"
+            b"{\r\n"
+            b"    resolution = {1024, 768};\r\n"
+            b"    aspect = 1.3333;\r\n"
+            b"    Interface =\r\n"
+            b"    {\r\n"
+            b"        resolution = {1024, 768};\r\n"
+            b"    }\r\n"
+            b"    Simulation =\r\n"
+            b"    {\r\n"
+            b"        resolution = {1024, 768};\r\n"
+            b"        aspect = 1.3333;\r\n"
+            b"    }\r\n"
+            b"    AVI\r\n"
+            b"    {\r\n"
+            b"        resolution = {640, 480};\r\n"
+            b"        aspect = 1.3333;\r\n"
+            b"    }\r\n"
+            b"}\r\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            game = make_widescreen_game(Path(tmp))
+            (game / "Config" / "Graphics.cfg").write_bytes(config)
+            (game / "Config" / "graphics.cfg").unlink()
+            result = self.run_script(
+                "--game", str(game), "--resolution", "1920x1080", "--fov", "off"
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = (game / "Config" / "Graphics.cfg").read_bytes()
+            self.assertEqual(data.count(b"resolution = {1920, 1080};"), 3)
+            self.assertEqual(data.count(b"aspect = 1.777777778;"), 3)
+            self.assertIn(b"resolution = {640, 480};", data)
+            self.assertIn(b"aspect = 1.3333;", data)
+
     def test_hor_plus_scales_views_and_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             game = make_widescreen_game(Path(tmp))

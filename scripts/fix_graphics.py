@@ -180,7 +180,7 @@ def _block_name_same_line(code: str) -> str | None:
 
 
 def _bare_block_name(code: str) -> str | None:
-    match = re.match(r"^\s*([^\s{}=]+)\s*$", code)
+    match = re.match(r"^\s*([^\s{}=]+)\s*(?:=\s*)?$", code)
     if not match:
         return None
     name = match.group(1)
@@ -260,7 +260,7 @@ def edit_config_text(
             )
             continue
 
-        # Bare block name; the "{" is expected on the next line.
+        # Bare block name; the "=" and/or "{" may be on the next line.
         name = _bare_block_name(code)
         if name is not None:
             pending = name
