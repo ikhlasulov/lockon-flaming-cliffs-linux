@@ -107,6 +107,26 @@ class GraphicsTest(unittest.TestCase):
             self.assertGreater(data.count(b"\r\n"), 0)
             self.assertNotIn(b"\n", data.replace(b"\r\n", b""))
 
+    def test_positional_interface_rejects_non_positive_size(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "graphics.cfg"
+            original = (
+                b"DisplayMode = {\r\n"
+                b"  resolution = {1024, 768};\r\n"
+                b"  aspect = 1.3333;\r\n"
+                b"};\r\n"
+            )
+            config.write_bytes(original)
+            result = subprocess.run(
+                [sys.executable, str(FIX_GRAPHICS), str(config), "1920", "0"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertEqual(config.read_bytes(), original)
+
 
 FULL_CONFIG = (
     b"DisplayMode\r\n"

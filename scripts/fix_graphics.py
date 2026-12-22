@@ -667,10 +667,15 @@ def main(argv: list[str] | None = None) -> int:
         resolution = parse_resolution(args.resolution)
     elif args.width and args.height:
         try:
-            resolution = (int(args.width), int(args.height))
+            width_value = int(args.width)
+            height_value = int(args.height)
         except ValueError:
             print("error: width and height must be integers", file=sys.stderr)
             return 1
+        if width_value <= 0 or height_value <= 0:
+            print("error: width and height must be positive", file=sys.stderr)
+            return 1
+        resolution = (width_value, height_value)
     elif old_resolution:
         resolution = old_resolution
 
