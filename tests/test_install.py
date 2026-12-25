@@ -311,6 +311,25 @@ class WidescreenTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(before, [p.read_bytes() for p in files])
 
+    def test_legacy_cli_does_not_revert_fov(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            game = make_widescreen_game(Path(tmp))
+            result = self.run_script(
+                "--game", str(game), "--resolution", "1920x1080", "--fov", "hor+"
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            snap = game / "Config" / "View" / "SnapViews.lua"
+            view = game / "Config" / "View" / "View.lua"
+            state = game / "Config" / "View" / ".widescreen.json"
+            before = (snap.read_bytes(), view.read_bytes(), state.exists())
+            result = self.run_script(
+                str(game / "Config" / "Graphics.cfg"), "1920", "1080"
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                before, (snap.read_bytes(), view.read_bytes(), state.exists())
+            )
+
     def test_restore_returns_original_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             game = make_widescreen_game(Path(tmp))

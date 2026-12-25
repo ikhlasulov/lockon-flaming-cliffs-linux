@@ -656,7 +656,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         config_files = [config_file]
         game_dir = infer_game_dir(config_file)
-        fov = args.fov or "off"
+        fov = args.fov
 
     preferred_text = read_latin1(config_files[0])
     old_resolution = current_resolution(preferred_text)
