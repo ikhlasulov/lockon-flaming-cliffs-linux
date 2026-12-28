@@ -330,6 +330,20 @@ class WidescreenTest(unittest.TestCase):
                 before, (snap.read_bytes(), view.read_bytes(), state.exists())
             )
 
+    def test_invalid_resolution_option_is_reported_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            game = make_widescreen_game(Path(tmp))
+            original = (game / "Config" / "Graphics.cfg").read_bytes()
+            result = self.run_script(
+                "--game", str(game), "--resolution", "bogus", "--fov", "off"
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertIn("invalid resolution", result.stderr)
+            self.assertEqual(
+                (game / "Config" / "Graphics.cfg").read_bytes(), original
+            )
+
     def test_restore_returns_original_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             game = make_widescreen_game(Path(tmp))

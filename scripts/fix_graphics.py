@@ -664,7 +664,11 @@ def main(argv: list[str] | None = None) -> int:
 
     resolution = None
     if args.resolution:
-        resolution = parse_resolution(args.resolution)
+        try:
+            resolution = parse_resolution(args.resolution)
+        except argparse.ArgumentTypeError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
     elif args.width and args.height:
         try:
             width_value = int(args.width)
