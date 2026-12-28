@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based
 on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-28
+
+### Fixed
+
+- `scripts/fix_graphics.py` reports an invalid `--resolution` value with an
+  error message instead of raising a traceback.
+
 ## [0.1.2] - 2026-12-25
 
 ### Fixed
