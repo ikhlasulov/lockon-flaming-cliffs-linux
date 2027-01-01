@@ -344,6 +344,22 @@ class WidescreenTest(unittest.TestCase):
                 (game / "Config" / "Graphics.cfg").read_bytes(), original
             )
 
+    def test_invalid_aspect_option_is_reported_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            game = make_widescreen_game(Path(tmp))
+            original = (game / "Config" / "Graphics.cfg").read_bytes()
+            for aspect in ("nan", "inf"):
+                result = self.run_script(
+                    "--game", str(game), "--resolution", "1920x1080",
+                    "--aspect", aspect, "--fov", "off",
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn("invalid aspect", result.stderr)
+                self.assertEqual(
+                    (game / "Config" / "Graphics.cfg").read_bytes(), original
+                )
+
     def test_restore_returns_original_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             game = make_widescreen_game(Path(tmp))

@@ -689,6 +689,9 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             print(f"error: invalid aspect {args.aspect!r}", file=sys.stderr)
             return 1
+        if not math.isfinite(new_aspect):
+            print(f"error: invalid aspect {args.aspect!r}", file=sys.stderr)
+            return 1
         if new_aspect <= 0:
             print("error: aspect must be positive", file=sys.stderr)
             return 1
